@@ -1,0 +1,46 @@
+name: CI
+
+on: [push, pull_request]
+
+# Payload is a Pi 4 (aarch64) running Yocto 6.0 "wrynose":
+# gcc 15.3, glibc 2.43, systemd 259.5.
+# Ubuntu 26.04 arm64 matches: gcc 15.2, glibc 2.43, systemd 259.5.
+# Same CC/CFLAGS/LDFLAGS that Yocto exports before running `make`.
+env:
+  CC: gcc -mcpu=cortex-a72 -fstack-protector-strong -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -Wformat -Wformat-security -Werror=format-security
+  CFLAGS: -O2 -g -pipe
+  LDFLAGS: -Wl,-O1 -Wl,--hash-style=gnu -Wl,--as-needed -Wl,-z,relro,-z,now
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y gcc make libsystemd-dev
+      - run: make
+
+  start:
+    needs: build
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y gcc make libsystemd-dev
+      - run: make
+
+      # Install the repo's .service file and the binary it points to,
+      # start it, and check it is still running with no restarts.
+      - name: Start with systemd
+        run: |
+          unit=$(ls *.service)
+          bin=$(sed -n 's/^ExecStart=//p' "$unit" | cut -d' ' -f1)
+          sudo install -m 755 "$(basename "$bin")" "$bin"
+          sudo install -m 644 "$unit" /etc/systemd/system/
+          sudo systemctl daemon-reload
+          sudo systemctl start "$unit"
+          sleep 15
+          systemctl is-active "$unit"
+          test "$(systemctl show -p NRestarts --value "$unit")" = 0
+
+      - name: Service logs
+        if: always()
+        run: sudo journalctl -u "$(ls *.service)" --no-pager
