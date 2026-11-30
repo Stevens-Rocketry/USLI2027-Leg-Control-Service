@@ -10,7 +10,7 @@ Replace `xx` with a two-letter code for the service, e.g. `cc` for Command & Con
 
 | File | Change |
 |---|---|
-| `src/xxservice.c`, `src/xxservice.h` | Rename; update the `#include` and header guard |
+| `src/lcservice.c`, `src/xxservice.h` | Rename; update the `#include` and header guard |
 | `Makefile` | `PROG` and `OBJS` |
 | `servicename.service` | Rename to `ccservice.service`; set `Description` and `ExecStart` |
 | `.gitignore` | Binary name |
@@ -64,7 +64,7 @@ journalctl -u ccservice -f
 | Path | Contents |
 |---|---|
 | `src/service.c`, `src/service.h` | Service hooks |
-| `src/xxservice.c`, `src/xxservice.h` | `main()`: signals, systemd notifications, watchdog, loop timing |
+| `src/lcservice.c`, `src/xxservice.h` | `main()`: signals, systemd notifications, watchdog, loop timing |
 | `src/notify.c`, `src/notify.h` | Reload notification for `Type=notify-reload` |
 | `servicename.service` | Unit file template |
  
