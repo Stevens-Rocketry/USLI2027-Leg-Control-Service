@@ -1,7 +1,7 @@
 # By George K Oliynyk @ 2026
 
 PROG=	lcservice
-OBJS=	lcservice.o notify.o service.o
+OBJS=	lcservice.o notify.o service.o PID.o
 CFLAGS+=	-Wall -Werror -Wextra -Wformat=2 -Wjump-misses-init -Wlogical-op -Wpedantic -Wshadow -g
 LDLIBS= 	-lsystemd
 VPATH=		src
