@@ -19,8 +19,8 @@
 
 #include "PID.h"
 
-#define KP 0
-#define KI 0
+#define KP 100
+#define KI 10
 #define KD 0
 
 #define TAU 0.02f
@@ -160,6 +160,9 @@ int service_loop() {
   /* for now just print */
 
   fprintf(stderr, "[loop] x plane pwm: %f, y plane pwm: %f\n", pwmx, pwmy);
+
+  /* update previous time */
+  prev_ts = sample.timestamp_ns;
 
   return EXIT_SUCCESS;
 }
