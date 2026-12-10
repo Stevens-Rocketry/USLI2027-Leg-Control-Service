@@ -2,7 +2,7 @@
  *    George K Oliynyk
  *    Stevens Rocketry USLI 2027
  */
-#include "xxservice.h"
+#include "lcservice.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -53,7 +53,7 @@ int main(void) {
 
   /* run custom service startup */
 
-  r = service_startup();
+  r = service_startup(watchdog_enabled ? watchdog_interval : SLEEP_TIME);
   if (r < 0) {
     fprintf(stderr, "Failed to complete startup: %s\n", strerror(-r));
     return EXIT_FAILURE;

@@ -1,9 +1,9 @@
 # By George K Oliynyk @ 2026
 
-PROG=	xxservice
-OBJS=	xxservice.o notify.o service.o
+PROG=	lcservice
+OBJS=	lcservice.o notify.o service.o PID.o
 CFLAGS+=	-Wall -Werror -Wextra -Wformat=2 -Wjump-misses-init -Wlogical-op -Wpedantic -Wshadow -g
-LDLIBS= 	-lsystemd
+LDLIBS= 	-lsystemd -limu -lm
 VPATH=		src
 
 all: ${PROG}
