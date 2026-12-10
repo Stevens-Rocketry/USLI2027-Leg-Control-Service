@@ -29,12 +29,12 @@
 
 #define SAMPLE_COUNT 8
 
-int timeout_ms;
+static int timeout_ms;
 
-PIDController XAxisPID;
-PIDController YAxisPID;
+static PIDController XAxisPID;
+static PIDController YAxisPID;
 
-struct imu* IMU;
+static struct imu* IMU;
 
 _Static_assert(INTG_MIN < 100 && INTG_MIN > -100, "Integrator minimum out of bounds!");
 _Static_assert(INTG_MAX < 100 && INTG_MAX > -100, "Integrator maximum out of bounds!");
@@ -85,7 +85,7 @@ int service_startup(uint64_t watchdog_interval) {
   IMU = imu_open(timeout_ms);
 
   if (!IMU) {
-    fprintf(stderr, "Failed to acquire IMU!\n");
+    fprintf(stderr, "[startup] Failed to acquire IMU!\n");
     return -errno;
   }
 
@@ -95,11 +95,11 @@ int service_startup(uint64_t watchdog_interval) {
   r = get_median_sample(&sample);
 
   if (r < 0) {
-    fprintf(stderr, "Failed to get IMU samples: %s\n", strerror(errno));
+    fprintf(stderr, "[startup] Failed to get IMU samples: %s\n", strerror(errno));
     return -errno;
   }
   if (!r) {
-    fprintf(stderr, "No IMU samples returned: %s\n", strerror(errno));
+    fprintf(stderr, "[startup] No IMU samples returned!\n");
     return -ENODATA;
   }
 
