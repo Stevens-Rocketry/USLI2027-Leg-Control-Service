@@ -27,6 +27,10 @@
 #define INTG_MIN (-50)
 #define INTG_MAX 50
 
+#define SAMPLE_COUNT 8
+
+int timeout_ms;
+
 PIDController XAxisPID;
 PIDController YAxisPID;
 
@@ -35,6 +39,8 @@ struct imu* IMU;
 _Static_assert(INTG_MIN < 100 && INTG_MIN > -100, "Integrator minimum out of bounds!");
 _Static_assert(INTG_MAX < 100 && INTG_MAX > -100, "Integrator maximum out of bounds!");
 _Static_assert(INTG_MIN < INTG_MAX, "Integrator minimum exceeds integrator maximum!");
+
+/* HELPERS */
 
 void init_PID(PIDController *pid, float initial_measurement) {
   PIDController_Init(pid);
@@ -54,8 +60,28 @@ void init_PID(PIDController *pid, float initial_measurement) {
   pid->prevMeasurement = initial_measurement;
 }
 
+int get_median_sample(struct imu_sample *sample) {
+  int r = 0, samples_read;
+  struct imu_sample samples[SAMPLE_COUNT] = {0};
+
+  samples_read = imu_read_fresh(IMU, samples, SAMPLE_COUNT, timeout_ms, IMU_ACCEL);
+
+  if (r <= 0) {
+    return r;
+  }
+
+  r = imu_median(samples, samples_read, sample);
+  if (!r) {
+    return r;
+  }
+
+  return EXIT_SUCCESS;
+}
+
+/* HOOKS */
+
 int service_startup(uint64_t watchdog_interval) {
-  int timeout_ms = (int)(watchdog_interval / 1000);
+  timeout_ms = (int)(watchdog_interval / 1000);
   IMU = imu_open(timeout_ms);
 
   if (!IMU) {
@@ -64,9 +90,10 @@ int service_startup(uint64_t watchdog_interval) {
   }
 
   int r;
-  struct imu_sample sample[1];
+  struct imu_sample sample;
 
-  r = imu_read(IMU, sample, 1, timeout_ms);
+  r = get_median_sample(&sample);
+
   if (r < 0) {
     fprintf(stderr, "Failed to get IMU samples: %s", strerror(errno));
     return -errno;
@@ -76,8 +103,8 @@ int service_startup(uint64_t watchdog_interval) {
     return -errno;
   }
 
-  init_PID(&XAxisPID, sample[0].x);
-  init_PID(&YAxisPID, sample[0].y);
+  init_PID(&XAxisPID, (float)sample.x);
+  init_PID(&YAxisPID, (float)sample.y);
   return EXIT_SUCCESS;
 }
 
