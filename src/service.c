@@ -75,7 +75,7 @@ int get_median_sample(struct imu_sample *sample) {
     return r;
   }
 
-  return EXIT_SUCCESS;
+  return samples_read;
 }
 
 /* HOOKS */
@@ -85,7 +85,7 @@ int service_startup(uint64_t watchdog_interval) {
   IMU = imu_open(timeout_ms);
 
   if (!IMU) {
-    fprintf(stderr, "Failed to acquire IMU!");
+    fprintf(stderr, "Failed to acquire IMU!\n");
     return -errno;
   }
 
@@ -95,12 +95,12 @@ int service_startup(uint64_t watchdog_interval) {
   r = get_median_sample(&sample);
 
   if (r < 0) {
-    fprintf(stderr, "Failed to get IMU samples: %s", strerror(errno));
+    fprintf(stderr, "Failed to get IMU samples: %s\n", strerror(errno));
     return -errno;
   }
   if (!r) {
-    fprintf(stderr, "No IMU samples returned: %s", strerror(errno));
-    return EXIT_FAILURE;
+    fprintf(stderr, "No IMU samples returned: %s\n", strerror(errno));
+    return -ENODATA;
   }
 
   init_PID(&XAxisPID, (float)sample.x);
