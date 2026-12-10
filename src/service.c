@@ -55,21 +55,25 @@ void init_PID(PIDController *pid, float initial_measurement) {
 }
 
 int service_startup(uint64_t watchdog_interval) {
-
-  IMU = imu_open(watchdog_interval);
+  int timeout_ms = (int)(watchdog_interval / 1000);
+  IMU = imu_open(timeout_ms);
 
   if (!IMU) {
     fprintf(stderr, "Failed to acquire IMU!");
-    return EXIT_FAILURE;
+    return -errno;
   }
 
   int r;
   struct imu_sample sample[1];
 
-  r = imu_read(IMU, sample, 1, watchdog_interval);
+  r = imu_read(IMU, sample, 1, timeout_ms);
   if (r < 0) {
     fprintf(stderr, "Failed to get IMU samples: %s", strerror(errno));
-    return EXIT_FAILURE;
+    return -errno;
+  }
+  if (!r) {
+    fprintf(stderr, "No IMU samples returned: %s", strerror(errno));
+    return -errno;
   }
 
   init_PID(&XAxisPID, sample[0].x);
@@ -78,7 +82,7 @@ int service_startup(uint64_t watchdog_interval) {
 }
 
 int service_shutdown() {
-  /* FILL IN */
+  imu_close(IMU);
   return EXIT_SUCCESS;
 }
 
