@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <imu.h>
 #include <string.h>
+#include <math.h>
 
 #include "PID.h"
 
@@ -30,6 +31,7 @@
 #define SAMPLE_COUNT 8
 
 static int timeout_ms;
+static int64_t prev_ts;
 
 static PIDController XAxisPID;
 static PIDController YAxisPID;
@@ -54,8 +56,8 @@ void init_PID(PIDController *pid, float initial_measurement) {
   pid->limMin = -100.0f;
   pid->limMax = 100.0f;
 
-  pid->limMinInt = INTG_MIN;
-  pid->limMaxInt = INTG_MAX;
+  pid->limMinInt = (float)INTG_MIN;
+  pid->limMaxInt = (float)INTG_MAX;
 
   pid->prevMeasurement = initial_measurement;
 }
@@ -103,8 +105,11 @@ int service_startup(uint64_t watchdog_interval) {
     return -ENODATA;
   }
 
-  init_PID(&XAxisPID, (float)sample.x);
-  init_PID(&YAxisPID, (float)sample.y);
+  init_PID(&XAxisPID, (float)atan2(sample.x, sample.z));
+  init_PID(&YAxisPID, (float)atan2(sample.y, sample.z));
+
+  prev_ts = sample.timestamp_ns;
+
   return EXIT_SUCCESS;
 }
 
@@ -124,7 +129,38 @@ int service_oneshot() {
 }
 
 int service_loop() {
-  /* FILL IN */
+  int r;
+  struct imu_sample sample;
+
+  /* acquire sample */
+
+  r = get_median_sample(&sample);
+
+  if (r < 0) {
+    fprintf(stderr, "[loop] Failed to get IMU samples: %s\n", strerror(errno));
+    return -errno;
+  }
+  if (!r) {
+    fprintf(stderr, "[loop] No IMU samples available. Skipping iteration. \n");
+    return EXIT_SUCCESS;
+  }
+
+  /* get the change in time */
+
+  float dt = (float)(sample.timestamp_ns - prev_ts) / 1e9f;
+
+  XAxisPID.T = dt;
+  YAxisPID.T = dt;
+
+  /* actual pid update */
+
+  float pwmx = PIDController_Update(&XAxisPID, 0, (float)atan2(sample.x, sample.z));
+  float pwmy = PIDController_Update(&YAxisPID, 0, (float)atan2(sample.y, sample.z));
+
+  /* for now just print */
+
+  fprintf(stderr, "[loop] x plane pwm: %f, y plane pwm: %f\n", pwmx, pwmy);
+
   return EXIT_SUCCESS;
 }
 
