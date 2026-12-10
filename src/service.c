@@ -66,12 +66,12 @@ int get_median_sample(struct imu_sample *sample) {
 
   samples_read = imu_read_fresh(IMU, samples, SAMPLE_COUNT, timeout_ms, IMU_ACCEL);
 
-  if (r <= 0) {
-    return r;
+  if (samples_read <= 0) {
+    return samples_read;
   }
 
   r = imu_median(samples, samples_read, sample);
-  if (!r) {
+  if (r == -1) {
     return r;
   }
 
@@ -100,7 +100,7 @@ int service_startup(uint64_t watchdog_interval) {
   }
   if (!r) {
     fprintf(stderr, "No IMU samples returned: %s", strerror(errno));
-    return -errno;
+    return EXIT_FAILURE;
   }
 
   init_PID(&XAxisPID, (float)sample.x);
