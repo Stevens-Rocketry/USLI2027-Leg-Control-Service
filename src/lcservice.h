@@ -13,6 +13,6 @@
 #define SLEEP_TIME 5
 
 /* determines what fraction of the watchdog time we actually sleep for in the loop */
-#define WATCH_DOG_FACTOR 4
+#define WATCH_DOG_FACTOR 10
 
 #endif //XXSERVICE_H
