@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <imu.h>
+#include <pwm.h>
 #include <string.h>
 #include <math.h>
 
@@ -30,6 +31,7 @@
 #define INTG_MAX 50
 
 #define SAMPLE_COUNT 8
+#define PWM_PERIOD_NS 983040
 
 static int timeout_ms;
 static int64_t prev_ts;
@@ -38,12 +40,22 @@ static PIDController XAxisPID;
 static PIDController YAxisPID;
 
 static struct imu* IMU;
+static struct pwm_chip* PWM;
+static struct pwm* allPWM;
+
+static const struct pwm_waveform offPWM = {
+  .period_length_ns = PWM_PERIOD_NS
+};
 
 _Static_assert(INTG_MIN < 100 && INTG_MIN > -100, "Integrator minimum out of bounds!");
 _Static_assert(INTG_MAX < 100 && INTG_MAX > -100, "Integrator maximum out of bounds!");
 _Static_assert(INTG_MIN < INTG_MAX, "Integrator minimum exceeds integrator maximum!");
 
 /* HELPERS */
+
+static int pwm_all_off(void) {
+  return pwm_set_waveform(allPWM, &offPWM);
+}
 
 void init_PID(PIDController *pid, float initial_measurement) {
   PIDController_Init(pid);
@@ -83,28 +95,56 @@ int get_median_sample(struct imu_sample *sample) {
 
 int set_leg_pwm(leg_t leg) {
   fprintf(stderr,"[LEG %d] PWM: %f\n", leg.ID, leg.pwm);
+
+  int r;
+
+  struct pwm_waveform newform = {
+    .period_length_ns = PWM_PERIOD_NS,
+    .duty_length_ns = (uint64_t)(PWM_PERIOD_NS * fabs(leg.pwm) / 100)
+  };
+
+  struct pwm* actionPWM = leg.pwm > 0 ? leg.forwardPWM : leg.backPWM;
+  struct pwm* breakPWM = leg.pwm > 0 ? leg.backPWM : leg.forwardPWM;
+
+  r = pwm_set_waveform(breakPWM, &offPWM);
+  if (r == -1) {
+    r = errno;
+    fprintf(stderr, "[loop][LEG %d] Failed to set break PWM: %s\n", leg.ID, strerror(r));
+    return -r;
+  }
+
+  r = pwm_set_waveform(actionPWM, &newform);
+  if (r == -1) {
+    r = errno;
+    fprintf(stderr, "[loop][LEG %d] Failed to set action PWM: %s\n", leg.ID, strerror(r));
+    return -r;
+  }
+
   return EXIT_SUCCESS;
 }
 
 /* HOOKS */
 
 int service_startup(uint64_t watchdog_interval) {
+  int r;
+
   timeout_ms = (int)(watchdog_interval / 1000);
   IMU = imu_open(timeout_ms);
 
   if (!IMU) {
+    r = errno;
     fprintf(stderr, "[startup] Failed to acquire IMU!\n");
-    return -errno;
+    return -r;
   }
 
-  int r;
   struct imu_sample sample;
 
   r = get_median_sample(&sample);
 
   if (r < 0) {
-    fprintf(stderr, "[startup] Failed to get IMU samples: %s\n", strerror(errno));
-    return -errno;
+    r = errno;
+    fprintf(stderr, "[startup] Failed to get IMU samples: %s\n", strerror(r));
+    return -r;
   }
   if (!r) {
     fprintf(stderr, "[startup] No IMU samples returned!\n");
@@ -116,10 +156,53 @@ int service_startup(uint64_t watchdog_interval) {
 
   prev_ts = sample.timestamp_ns;
 
+  PWM = pwm_chip_open_by_number(0);
+
+  if (!PWM) {
+    r = errno;
+    fprintf(stderr, "[startup] Failed to open PWM chip!: %s\n", strerror(r));
+    return -r;
+  }
+
+  allPWM = pwm_chip_get_pwm(PWM, 16);
+
+  if (!allPWM) {
+    r = errno;
+    fprintf(stderr, "[startup] Failed to acquire pwm channel for all pwm channels!: %s\n", strerror(r));
+    return -r;
+  }
+
+  for (int i = 0; i < LEG_COUNT; i++) {
+    leg_t* leg = &Legs[i];
+
+    leg->forwardPWM = pwm_chip_get_pwm(PWM, leg->forwardChannel);
+
+    if (!leg->forwardPWM) {
+      r = errno;
+      fprintf(stderr, "[startup] Failed to get pwm channel %d for leg %d!: %s\n", leg->forwardChannel, leg->ID, strerror(r));
+      return -r;
+    }
+
+    leg->backPWM = pwm_chip_get_pwm(PWM, leg->backChannel);
+
+    if (!leg->backPWM) {
+      r = errno;
+      fprintf(stderr, "[startup] Failed to get pwm channel %d for leg %d!: %s\n", leg->backChannel, leg->ID, strerror(r));
+      return -r;
+    }
+  }
+
   return EXIT_SUCCESS;
 }
 
 int service_shutdown() {
+  if (pwm_all_off() < 0) {
+    int r = -errno;
+    fprintf(stderr, "[shutdown] Failed to stop motors: %s\n", strerror(-r));
+  }
+
+  pwm_chip_close(PWM);
+
   imu_close(IMU);
   return EXIT_SUCCESS;
 }
@@ -143,11 +226,12 @@ int service_loop() {
   r = get_median_sample(&sample);
 
   if (r < 0) {
-    fprintf(stderr, "[loop] Failed to get IMU samples: %s\n", strerror(errno));
-    return -errno;
+    r = errno;
+    fprintf(stderr, "[loop] Failed to get IMU samples: %s\n", strerror(r));
+    return -r;
   }
   if (!r) {
-    fprintf(stderr, "[loop] No IMU samples available. Skipping iteration. \n");
+    fprintf(stderr, "[loop] No IMU samples available. Skipping iteration.\n");
     return EXIT_SUCCESS;
   }
 
@@ -167,12 +251,12 @@ int service_loop() {
 
   for (int i = 0; i < LEG_COUNT; i++) {
     float newpwm = 0;
-    leg_t leg = Legs[i];
+    leg_t* leg = &Legs[i];
 
-    newpwm += pwmx * (float)cos(leg.offset);
-    newpwm -= pwmy * (float)sin(leg.offset);
+    newpwm += pwmx * (float)cos(leg->offset);
+    newpwm -= pwmy * (float)sin(leg->offset);
 
-    newpwm *= (float)leg.direction;
+    newpwm *= (float)leg->direction;
 
     if (newpwm > 100) {
       newpwm = 100;
@@ -180,16 +264,12 @@ int service_loop() {
       newpwm = -100;
     }
 
-    leg.pwm = newpwm;
+    leg->pwm = newpwm;
 
-    if (set_leg_pwm(leg)) {
-      return -errno;
+    if ((r = set_leg_pwm(*leg))) {
+      return r;
     }
   }
-
-  // /* for now just print */
-  //
-  // fprintf(stderr, "[loop] x plane pwm: %f, y plane pwm: %f\n", pwmx, pwmy);
 
   /* update previous time */
   prev_ts = sample.timestamp_ns;
