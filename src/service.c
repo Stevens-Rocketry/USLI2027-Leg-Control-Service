@@ -174,6 +174,12 @@ int service_loop() {
 
     newpwm *= (float)leg.direction;
 
+    if (newpwm > 100) {
+      newpwm = 100;
+    } else if (newpwm < -100) {
+      newpwm = -100;
+    }
+
     leg.pwm = newpwm;
 
     if (set_leg_pwm(leg)) {
