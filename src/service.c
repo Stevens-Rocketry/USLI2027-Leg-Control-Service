@@ -172,6 +172,12 @@ int service_startup(uint64_t watchdog_interval) {
     return -r;
   }
 
+  if (pwm_all_off() < 0) {
+    r = errno;
+    fprintf(stderr, "[startup] Failed to zero PWM channels!: %s\n", strerror(r));
+    return -r;
+  }
+
   for (int i = 0; i < LEG_COUNT; i++) {
     leg_t* leg = &Legs[i];
 
