@@ -18,6 +18,7 @@
 #include <math.h>
 
 #include "PID.h"
+#include "leg.h"
 
 #define KP 100
 #define KI 10
@@ -78,6 +79,11 @@ int get_median_sample(struct imu_sample *sample) {
   }
 
   return samples_read;
+}
+
+int set_leg_pwm(leg_t leg) {
+  printf("[LEG %d] PWM: %f", leg.ID, leg.pwm);
+  return EXIT_SUCCESS;
 }
 
 /* HOOKS */
@@ -157,9 +163,27 @@ int service_loop() {
   float pwmx = PIDController_Update(&XAxisPID, 0, (float)atan2(sample.x, sample.z));
   float pwmy = PIDController_Update(&YAxisPID, 0, (float)atan2(sample.y, sample.z));
 
-  /* for now just print */
+  /* now we need to split the 2 plane pwm among the legs themselves and then set pwm for each*/
 
-  fprintf(stderr, "[loop] x plane pwm: %f, y plane pwm: %f\n", pwmx, pwmy);
+  for (int i = 0; i < LEG_COUNT; i++) {
+    float newpwm = 0;
+    leg_t leg = Legs[i];
+
+    newpwm += pwmx * (float)sin(leg.offset);
+    newpwm += pwmy * (float)cos(leg.offset);
+
+    newpwm *= (float)leg.direction;
+
+    leg.pwm = newpwm;
+
+    if (set_leg_pwm(leg)) {
+      return -errno;
+    }
+  }
+
+  // /* for now just print */
+  //
+  // fprintf(stderr, "[loop] x plane pwm: %f, y plane pwm: %f\n", pwmx, pwmy);
 
   /* update previous time */
   prev_ts = sample.timestamp_ns;
