@@ -169,8 +169,8 @@ int service_loop() {
     float newpwm = 0;
     leg_t leg = Legs[i];
 
-    newpwm += pwmx * (float)sin(leg.offset);
-    newpwm += pwmy * (float)cos(leg.offset);
+    newpwm += pwmx * (float)cos(leg.offset);
+    newpwm -= pwmy * (float)sin(leg.offset);
 
     newpwm *= (float)leg.direction;
 
