@@ -82,7 +82,7 @@ int get_median_sample(struct imu_sample *sample) {
 }
 
 int set_leg_pwm(leg_t leg) {
-  printf("[LEG %d] PWM: %f", leg.ID, leg.pwm);
+  printf("[LEG %d] PWM: %f\n", leg.ID, leg.pwm);
   return EXIT_SUCCESS;
 }
 
