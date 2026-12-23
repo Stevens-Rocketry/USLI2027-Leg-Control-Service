@@ -78,18 +78,21 @@ int main(void) {
       r = notify_reloading();
       if (r < 0) {
         fprintf(stderr, "Failed to notify reloading to $NOTIFY_SOCKET: %s\n", strerror(-r));
+        service_shutdown();
         return EXIT_FAILURE;
       }
 
       r = service_reload();
       if (r < 0) {
         fprintf(stderr, "Failed to complete service reload: %s\n", strerror(-r));
+        service_shutdown();
         return EXIT_FAILURE;
       }
 
       r = sd_notify(0, "READY=1");
       if (r < 0) {
         fprintf(stderr, "Failed to notify readiness to $NOTIFY_SOCKET: %s\n", strerror(-r));
+        service_shutdown();
         return EXIT_FAILURE;
       }
     }
@@ -97,6 +100,7 @@ int main(void) {
     r = service_loop();
     if (r < 0) {
       fprintf(stderr, "Failed to service loop iteration: %s\n", strerror(-r));
+      service_shutdown();
       return EXIT_FAILURE;
     }
 
@@ -111,7 +115,6 @@ int main(void) {
   r = sd_notify(0, "STOPPING=1");
   if (r < 0) {
     fprintf(stderr, "Failed to report termination to $NOTIFY_SOCKET: %s\n", strerror(-r));
-    return EXIT_FAILURE;
   }
 
   r = service_shutdown();
