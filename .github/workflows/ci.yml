@@ -16,7 +16,22 @@ jobs:
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y gcc make libsystemd-dev
+      - run: sudo apt-get update && sudo apt-get install -y gcc make libsystemd-dev autoconf automake libtool
+
+      # Real libraries, same libpwm version as the Yocto recipe.
+      - name: Install libimu and libpwm
+        run: |
+          git clone https://github.com/Stevens-Rocketry/LSM6DS3TR-C-rp4-library /tmp/imu
+          git clone -b v1.0-rc2 https://kernel.googlesource.com/pub/scm/linux/kernel/git/ukleinek/libpwm /tmp/pwm
+          make -C /tmp/imu
+          sudo cp /tmp/imu/imu.h /usr/include/
+          sudo cp -P /tmp/imu/libimu.so* /usr/lib/
+          cd /tmp/pwm
+          autoreconf -i
+          ./configure --prefix=/usr
+          make
+          sudo make install
+
       - run: make
 
   start:
@@ -25,6 +40,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y gcc make libsystemd-dev
+
+      # The runner has no IMU or PCA9685: real headers, fake libraries.
+      - name: Install fake libimu and libpwm
+        run: |
+          git clone https://github.com/Stevens-Rocketry/LSM6DS3TR-C-rp4-library /tmp/imu
+          git clone -b v1.0-rc2 https://kernel.googlesource.com/pub/scm/linux/kernel/git/ukleinek/libpwm /tmp/pwm
+          sudo cp /tmp/imu/imu.h /tmp/pwm/pwm.h /usr/include/
+          $CC -shared -fPIC test/fake_hardware.c -o /tmp/fake_hardware.so
+          sudo cp /tmp/fake_hardware.so /usr/lib/libimu.so
+          sudo cp /tmp/fake_hardware.so /usr/lib/libpwm.so
+
       - run: make
 
       # Install the repo's .service file and the binary it points to,
@@ -40,6 +66,14 @@ jobs:
           sleep 15
           systemctl is-active "$unit"
           test "$(systemctl show -p NRestarts --value "$unit")" = 0
+
+      - name: Reload and stop
+        run: |
+          unit=$(ls *.service)
+          sudo systemctl reload "$unit"
+          systemctl is-active "$unit"
+          sudo systemctl stop "$unit"
+          test "$(systemctl show -p Result --value "$unit")" = success
 
       - name: Service logs
         if: always()
