@@ -93,4 +93,4 @@ http-client.private.env.json
 
 *.o
 
-ccservice
+lcservice
