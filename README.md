@@ -1,70 +1,67 @@
-# USLI 2027 Service Template
+# USLI2027-Leg-Control-Service
 
-Template for a C systemd service (`Type=notify-reload`) with watchdog support. Implement your logic in `src/service.c`; everything else is shared infrastructure.
- 
----
+Leg control systemd service (`lcservice`) that levels the payload by driving its three leg motors based on tilt readings from the IMU.
 
-## Creating a service
+## Requirements
 
-Replace `xx` with a two-letter code for the service, e.g. `cc` for Command & Control:
-
-| File | Change |
-|---|---|
-| `src/lcservice.c`, `src/xxservice.h` | Rename; update the `#include` and header guard |
-| `Makefile` | `PROG` and `OBJS` |
-| `servicename.service` | Rename to `ccservice.service`; set `Description` and `ExecStart` |
-| `.gitignore` | Binary name |
- 
----
-
-## Lifecycle
-
-| Function | Runs |
-|---|---|
-| `service_startup()` | Once, before readiness is reported |
-| `service_oneshot()` | Once, after readiness is reported |
-| `service_loop()` | Repeatedly while running |
-| `service_reload()` | On `SIGHUP` (`systemctl reload`) |
-| `service_shutdown()` | On `SIGTERM`/`SIGINT`, before exit |
-
-Return `0` on success or a negative errno (e.g. `-EIO`) on failure. A failure exits the process and systemd restarts it after 1 s.
-
-With `WatchdogSec` set, `service_loop()` runs every half watchdog interval and must return within the full interval. Without it, the loop sleeps `SLEEP_TIME` seconds (`src/xxservice.h`).
- 
----
+- libsystemd (Arch: `systemd-libs`, Debian/Ubuntu: `libsystemd-dev`), and systemd 253 or newer at runtime
+- [libimu](https://github.com/Stevens-Rocketry/LSM6DS3TR-C-rp4-library) and [libpwm](https://git.kernel.org/pub/scm/linux/kernel/git/ukleinek/libpwm.git)
+- gcc with C23 support, make
+- LSM6DS3TR-C and PCA9685 (address `0x40`) on I2C, with their device tree overlays loaded
+- Root access
 
 ## Build
 
-Requires libsystemd headers (`libsystemd-dev` on Debian/Ubuntu, `systemd-libs` on Arch).
-
 ```sh
-make          # build
-make depend   # regenerate header dependencies
-make clean
+make
 ```
 
-Warnings are errors.
- 
----
-
-## Run
+## Install and run
 
 ```sh
-sudo install -m 755 ccservice /usr/bin/
-sudo install -m 644 ccservice.service /etc/systemd/system/
+sudo install -m 0755 lcservice /usr/bin/lcservice
+sudo install -m 0644 legcontrol.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now ccservice
-journalctl -u ccservice -f
+sudo systemctl enable --now legcontrol
 ```
- 
----
+
+On the payload image, the `lcservice` recipe in [RocketryUSLIPayloadYocto20262027](https://github.com/Stevens-Rocketry/RocketryUSLIPayloadYocto20262027) installs it, disabled by default.
+
+## Test
+
+```sh
+systemctl is-active legcontrol   # should print "active"
+systemctl reload legcontrol      # should return to active
+journalctl -u legcontrol -f      # view logs
+```
+
+CI runs the service with `test/fake_hardware.c` in place of the IMU and PCA9685.
+
+## How it works
+
+On each loop, `lcservice` takes the median of the newest accelerometer samples and calculates the x and y tilt. One PID controller per axis turns the tilt into a motor output, which is split between the legs and limited to ±100%. If the IMU returns no samples, the motors are stopped.
+
+If the service fails, systemd restarts it after 5 s. After 10 starts within 120 s it stays stopped until a reboot or `systemctl reset-failed legcontrol` and a manual start.
+
+## Legs
+
+The IMU's +x axis points at the forward leg.
+
+| Leg | Forward channel | Back channel |
+|---|---|---|
+| 0, forward | 0 | 1 |
+| 1, back right | 2 | 3 |
+| 2, back left | 4 | 5 |
+
+If a motor runs backwards, change its `.direction` in `src/leg.h`.
 
 ## Layout
 
-| Path | Contents |
+| What | Where |
 |---|---|
-| `src/service.c`, `src/service.h` | Service hooks |
-| `src/lcservice.c`, `src/xxservice.h` | `main()`: signals, systemd notifications, watchdog, loop timing |
-| `src/notify.c`, `src/notify.h` | Reload notification for `Type=notify-reload` |
-| `servicename.service` | Unit file template |
- 
+| Daemon lifecycle (signals, watchdog, sd_notify) | `src/lcservice.c` |
+| Leveling logic and PID gains | `src/service.c` |
+| Leg channels, angles and directions | `src/leg.h` |
+| PID controller, from [pms67/PID](https://github.com/pms67/PID) | `src/PID.c` |
+| Timing constants | `src/lcservice.h` |
+| Fake IMU and PWM libraries for CI | `test/fake_hardware.c` |
