@@ -32,6 +32,7 @@
 
 #define SAMPLE_COUNT 8
 #define PWM_PERIOD_NS 983040
+#define PWM_ALL_CHANNELS 16
 
 static int timeout_ms;
 static int64_t prev_ts;
@@ -94,8 +95,6 @@ int get_median_sample(struct imu_sample *sample) {
 }
 
 int set_leg_pwm(leg_t leg) {
-  fprintf(stderr,"[LEG %d] PWM: %f\n", leg.ID, leg.pwm);
-
   int r;
 
   struct pwm_waveform newform = {
@@ -104,12 +103,12 @@ int set_leg_pwm(leg_t leg) {
   };
 
   struct pwm* actionPWM = leg.pwm > 0 ? leg.forwardPWM : leg.backPWM;
-  struct pwm* breakPWM = leg.pwm > 0 ? leg.backPWM : leg.forwardPWM;
+  struct pwm* brakePWM = leg.pwm > 0 ? leg.backPWM : leg.forwardPWM;
 
-  r = pwm_set_waveform(breakPWM, &offPWM);
+  r = pwm_set_waveform(brakePWM, &offPWM);
   if (r == -1) {
     r = errno;
-    fprintf(stderr, "[loop][LEG %d] Failed to set break PWM: %s\n", leg.ID, strerror(r));
+    fprintf(stderr, "[loop][LEG %d] Failed to set brake PWM: %s\n", leg.ID, strerror(r));
     return -r;
   }
 
@@ -128,34 +127,6 @@ int set_leg_pwm(leg_t leg) {
 int service_startup(uint64_t watchdog_interval) {
   int r;
 
-  timeout_ms = (int)(watchdog_interval / 1000);
-  IMU = imu_open(timeout_ms);
-
-  if (!IMU) {
-    r = errno;
-    fprintf(stderr, "[startup] Failed to acquire IMU!\n");
-    return -r;
-  }
-
-  struct imu_sample sample;
-
-  r = get_median_sample(&sample);
-
-  if (r < 0) {
-    r = errno;
-    fprintf(stderr, "[startup] Failed to get IMU samples: %s\n", strerror(r));
-    return -r;
-  }
-  if (!r) {
-    fprintf(stderr, "[startup] No IMU samples returned!\n");
-    return -ENODATA;
-  }
-
-  init_PID(&XAxisPID, (float)atan2(sample.x, sample.z));
-  init_PID(&YAxisPID, (float)atan2(sample.y, sample.z));
-
-  prev_ts = sample.timestamp_ns;
-
   PWM = pwm_chip_open_by_number(0);
 
   if (!PWM) {
@@ -164,7 +135,7 @@ int service_startup(uint64_t watchdog_interval) {
     return -r;
   }
 
-  allPWM = pwm_chip_get_pwm(PWM, 16);
+  allPWM = pwm_chip_get_pwm(PWM, PWM_ALL_CHANNELS);
 
   if (!allPWM) {
     r = errno;
@@ -198,19 +169,48 @@ int service_startup(uint64_t watchdog_interval) {
     }
   }
 
+  timeout_ms = (int)(watchdog_interval / 1000);
+  IMU = imu_open(timeout_ms);
+
+  if (!IMU) {
+    r = errno;
+    fprintf(stderr, "[startup] Failed to acquire IMU!\n");
+    return -r;
+  }
+
+  struct imu_sample sample;
+
+  r = get_median_sample(&sample);
+
+  if (r < 0) {
+    r = errno;
+    fprintf(stderr, "[startup] Failed to get IMU samples: %s\n", strerror(r));
+    return -r;
+  }
+  if (!r) {
+    fprintf(stderr, "[startup] No IMU samples returned!\n");
+    return -ENODATA;
+  }
+
+  init_PID(&XAxisPID, (float)atan2(sample.x, sample.z));
+  init_PID(&YAxisPID, (float)atan2(sample.y, sample.z));
+
+  prev_ts = sample.timestamp_ns;
+
   return EXIT_SUCCESS;
 }
 
 int service_shutdown() {
+  int r = EXIT_SUCCESS;
   if (pwm_all_off() < 0) {
-    int r = -errno;
+    r = -errno;
     fprintf(stderr, "[shutdown] Failed to stop motors: %s\n", strerror(-r));
   }
 
   pwm_chip_close(PWM);
 
   imu_close(IMU);
-  return EXIT_SUCCESS;
+  return r;
 }
 
 int service_reload() {
@@ -233,12 +233,15 @@ int service_loop() {
 
   if (r < 0) {
     r = errno;
+    if (r == EINTR) {
+      return EXIT_SUCCESS;
+    }
     fprintf(stderr, "[loop] Failed to get IMU samples: %s\n", strerror(r));
     return -r;
   }
   if (!r) {
-    fprintf(stderr, "[loop] No IMU samples available. Skipping iteration.\n");
-    return EXIT_SUCCESS;
+    fprintf(stderr, "[loop] No IMU samples available. Skipping iteration and stopping motors.\n");
+    return pwm_all_off() < 0 ? -errno : EXIT_SUCCESS;
   }
 
   /* get the change in time */
