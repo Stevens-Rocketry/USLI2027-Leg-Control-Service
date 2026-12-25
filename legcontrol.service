@@ -1,12 +1,14 @@
 [Unit]
 Description=This service controls payload leg operation and payload leveling.
+StartLimitIntervalSec=120
+StartLimitBurst=10
 
 [Service]
 Type=notify-reload
 ExecStart=/usr/bin/lcservice
 Restart=on-failure
 WatchdogSec=1s
-RestartSec=1s
+RestartSec=5s
 
 [Install]
 WantedBy=multi-user.target
