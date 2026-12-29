@@ -17,6 +17,9 @@
 #include <pwm.h>
 #include <string.h>
 #include <math.h>
+#include <limits.h>
+#include <systemd/sd-login.h>
+#include <unistd.h>
 
 #include "PID.h"
 #include "leg.h"
@@ -33,6 +36,8 @@
 #define SAMPLE_COUNT 8
 #define PWM_PERIOD_NS 983040
 #define PWM_ALL_CHANNELS 16
+
+#define DEF_S_NAME "legcontrol"
 
 static int timeout_ms;
 static int64_t prev_ts;
@@ -214,7 +219,42 @@ int service_shutdown() {
 }
 
 int service_reload() {
-  /* FILL IN */
+  int r, usedef = 0;
+  char fpath[PATH_MAX], *sname;
+  FILE *fp;
+
+  r = sd_pid_get_unit(0, &sname);
+  if (r < 0) {
+    fprintf(stderr, "[reload] Failed to identify service name, using default %s: %s\n", DEF_S_NAME, strerror(-r));
+    usedef = 1;
+  } else {
+    char *dot = strchr(sname, '.');
+
+    if (dot != NULL) {
+      *dot = '\0';
+    }
+  }
+
+  r = snprintf(fpath, PATH_MAX, "/etc/%s.conf", usedef ? DEF_S_NAME : sname);
+
+  if (!usedef) {
+    free(sname);
+  }
+
+  if (r < 0 || (size_t)r >= PATH_MAX) {
+    if (r < 0 ) {
+      r = errno;
+      fprintf(stderr, "[reload] Failed to generate config file path: %s\n", strerror(errno));
+      return -r;
+    }
+    fprintf(stderr, "[reload] Generated config file path too long!\n");
+    return -ENAMETOOLONG;
+  }
+
+  fp = fopen(fpath, "r");
+
+
+
   return EXIT_SUCCESS;
 }
 
