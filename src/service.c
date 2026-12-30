@@ -19,7 +19,6 @@
 #include <math.h>
 #include <limits.h>
 #include <systemd/sd-login.h>
-#include <unistd.h>
 
 #include "PID.h"
 #include "leg.h"
@@ -295,8 +294,10 @@ int service_reload() {
   float newIntMin = XAxisPID.limMinInt, newIntMax = XAxisPID.limMaxInt;
 
   while (fgets(conbuf, BUFSIZ, fp) != NULL) {
+    int recogline = 0;
     for (size_t i = 0; i < sizeof(keywords)/sizeof(keywords[0]); i++) {
       if (strncmp(keywords[i], conbuf, strlen(keywords[i])) == 0) {
+        recogline = 1;
         char *value = conbuf + strlen(keywords[i]) + 1;
         float dummy = 0;
 
@@ -316,18 +317,21 @@ int service_reload() {
             if (setValue(&YAxisPID.Kd, value)) goto invalid_config;
             break;
         case 3:
-            if (setValue(&XAxisPID.tau, value)) goto invalid_config;
-            if (setValue(&YAxisPID.tau, value)) goto invalid_config;
+            if (setValue(&dummy, value)) goto invalid_config;
+            if (dummy < 0) goto invalid_config;
+
+            XAxisPID.tau = dummy;
+            YAxisPID.tau = dummy;
             break;
         case 4:
             if (setValue(&dummy, value)) goto invalid_config;
-            if (dummy < -100 || dummy > 100) goto invalid_config;
+            if (dummy <= -100 || dummy >= 100) goto invalid_config;
 
             newIntMin = dummy;
             break;
         case 5:
             if (setValue(&dummy, value)) goto invalid_config;
-            if (dummy < -100 || dummy > 100) goto invalid_config;
+            if (dummy <= -100 || dummy >= 100) goto invalid_config;
 
             newIntMax = dummy;
             break;
@@ -338,6 +342,9 @@ int service_reload() {
 invalid_config:
         fprintf(stderr, "[reload] Invalid value in config file '%s'. Skipping.\n", conbuf);
       }
+    }
+    if (!recogline) {
+      fprintf(stderr, "[reload] Unrecognized line in config file '%s'. Skipping.\n", conbuf);
     }
   }
 
