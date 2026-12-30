@@ -83,10 +83,14 @@ int main(void) {
       }
 
       r = service_reload();
-      if (r < 0) {
+      if (r < 0 && r != -ENOENT) {
         fprintf(stderr, "Failed to complete service reload: %s\n", strerror(-r));
         service_shutdown();
         return EXIT_FAILURE;
+      }
+
+      if (r == -ENOENT) {
+        fprintf(stderr, "Failed to complete service reload, no config file found. Skipping reload.\n");
       }
 
       r = sd_notify(0, "READY=1");
