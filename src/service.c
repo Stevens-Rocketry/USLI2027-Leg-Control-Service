@@ -318,7 +318,7 @@ int service_reload() {
             break;
         case 3:
             if (setValue(&dummy, value)) goto invalid_config;
-            if (dummy < 0) goto invalid_config;
+            if (dummy <= 0) goto invalid_config;
 
             XAxisPID.tau = dummy;
             YAxisPID.tau = dummy;
