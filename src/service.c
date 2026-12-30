@@ -81,6 +81,29 @@ void init_PID(PIDController *pid, float initial_measurement) {
   pid->prevMeasurement = initial_measurement;
 }
 
+static int setValue(float *targetval, const char* newval) {
+  char* end;
+  errno = 0;
+  float fval = strtof(newval, &end);
+
+  if (end == newval) {
+    return -EINVAL;
+  }
+  if (*end != '\0' && *end != '\n') {
+    return -EINVAL;
+  }
+  if (errno == ERANGE) {
+    return -ERANGE;
+  }
+  if (!isfinite(fval)) {
+    return -EINVAL;
+  }
+
+  *targetval = fval;
+
+  return EXIT_SUCCESS;
+}
+
 int get_median_sample(struct imu_sample *sample) {
   int r = 0, samples_read;
   struct imu_sample samples[SAMPLE_COUNT] = {0};
@@ -200,6 +223,11 @@ int service_startup(uint64_t watchdog_interval) {
   init_PID(&XAxisPID, (float)atan2(sample.x, sample.z));
   init_PID(&YAxisPID, (float)atan2(sample.y, sample.z));
 
+  r = service_reload();
+  if (r < 0 && r != -ENOENT) {
+    fprintf(stderr, "[startup] Failed to load configuration! Using defaults.\n");
+  }
+
   prev_ts = sample.timestamp_ns;
 
   return EXIT_SUCCESS;
@@ -219,8 +247,11 @@ int service_shutdown() {
 }
 
 int service_reload() {
+  char *sname;
+  char fpath[PATH_MAX], conbuf[BUFSIZ];
+  /* DO NOT CHANGE ORDER, ONLY APPEND. INDEX POSITION TIED TO BEHAVIOR */
+  char *keywords[] = {"KP", "KI", "KD", "TAU", "INTG_MIN", "INTG_MAX"};
   int r, usedef = 0;
-  char fpath[PATH_MAX], *sname;
   FILE *fp;
 
   r = sd_pid_get_unit(0, &sname);
@@ -253,7 +284,80 @@ int service_reload() {
 
   fp = fopen(fpath, "r");
 
+  if (!fp) {
+    r = errno;
+    if (r != ENOENT) {
+      fprintf(stderr, "[reload] Failed to open config file %s: %s\n", fpath, strerror(errno));
+    }
+    return -r;
+  }
 
+  float newIntMin = XAxisPID.limMinInt, newIntMax = XAxisPID.limMaxInt;
+
+  while (fgets(conbuf, BUFSIZ, fp) != NULL) {
+    for (size_t i = 0; i < sizeof(keywords)/sizeof(keywords[0]); i++) {
+      if (strncmp(keywords[i], conbuf, strlen(keywords[i])) == 0) {
+        char *value = conbuf + strlen(keywords[i]) + 1;
+        float dummy = 0;
+
+        if (*(value-1) != '=') goto invalid_config;
+
+        switch (i) {
+        case 0:
+            if (setValue(&XAxisPID.Kp, value)) goto invalid_config;
+            if (setValue(&YAxisPID.Kp, value)) goto invalid_config;
+            break;
+        case 1:
+            if (setValue(&XAxisPID.Ki, value)) goto invalid_config;
+            if (setValue(&YAxisPID.Ki, value)) goto invalid_config;
+            break;
+        case 2:
+            if (setValue(&XAxisPID.Kd, value)) goto invalid_config;
+            if (setValue(&YAxisPID.Kd, value)) goto invalid_config;
+            break;
+        case 3:
+            if (setValue(&XAxisPID.tau, value)) goto invalid_config;
+            if (setValue(&YAxisPID.tau, value)) goto invalid_config;
+            break;
+        case 4:
+            if (setValue(&dummy, value)) goto invalid_config;
+            if (dummy < -100 || dummy > 100) goto invalid_config;
+
+            newIntMin = dummy;
+            break;
+        case 5:
+            if (setValue(&dummy, value)) goto invalid_config;
+            if (dummy < -100 || dummy > 100) goto invalid_config;
+
+            newIntMax = dummy;
+            break;
+        default:
+          goto invalid_config;
+        }
+        continue;
+invalid_config:
+        fprintf(stderr, "[reload] Invalid value in config file '%s'. Skipping.\n", conbuf);
+      }
+    }
+  }
+
+  if (ferror(fp)) {
+    r = errno;
+    fprintf(stderr, "[reload] Failed to read config file: %s\n", strerror(errno));
+    fclose(fp);
+    return -r;
+  }
+
+  if (!(newIntMin < newIntMax)) {
+    fprintf(stderr, "[reload] Invalid config requests integrator minimum to be higher than integrator maximum!\n");
+  } else {
+    XAxisPID.limMinInt = newIntMin;
+    YAxisPID.limMinInt = newIntMin;
+    XAxisPID.limMaxInt = newIntMax;
+    YAxisPID.limMaxInt = newIntMax;
+  }
+
+  fclose(fp);
 
   return EXIT_SUCCESS;
 }
